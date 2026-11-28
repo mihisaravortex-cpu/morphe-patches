@@ -7,6 +7,13 @@ import org.json.JSONObject;
 
 public final class SmartDownloadTrack {
 
+    public static final long DEFAULT_ESTIMATED_BYTES = 4_500_000L; // ~4.5 MB fallback estimate
+
+    public static final int PRIORITY_NORMAL = 0;
+    public static final int PRIORITY_MEDIUM = 1;
+    public static final int PRIORITY_HIGH = 2;
+    public static final int PRIORITY_CRITICAL = 3;
+
     public final String videoId;
     public String title = "";
     public String artist = "";
@@ -16,7 +23,16 @@ public final class SmartDownloadTrack {
     public long cachedAtMs;
     public boolean isCached;
     public boolean isPinned;
+    public boolean isProtected;
+    public boolean isLiked;
+    public boolean isExcluded;
     public long sizeBytes;
+    public int activeDayCount;
+    public long lastActiveDayEpoch;
+    public double recommendationScore;
+    public int priorityLevel = PRIORITY_NORMAL;
+    public int retryCount;
+    public String failureReason = "";
 
     public SmartDownloadTrack(@NonNull String videoId) {
         this.videoId = videoId;
@@ -33,6 +49,14 @@ public final class SmartDownloadTrack {
         return videoId;
     }
 
+    public long effectiveSizeBytes() {
+        return sizeBytes > 0L ? sizeBytes : DEFAULT_ESTIMATED_BYTES;
+    }
+
+    public boolean isEvictionProtected() {
+        return isPinned || isProtected;
+    }
+
     public JSONObject toJson() throws JSONException {
         JSONObject obj = new JSONObject();
         obj.put("videoId", videoId);
@@ -44,7 +68,16 @@ public final class SmartDownloadTrack {
         obj.put("cachedAtMs", cachedAtMs);
         obj.put("isCached", isCached);
         obj.put("isPinned", isPinned);
+        obj.put("isProtected", isProtected);
+        obj.put("isLiked", isLiked);
+        obj.put("isExcluded", isExcluded);
         obj.put("sizeBytes", sizeBytes);
+        obj.put("activeDayCount", activeDayCount);
+        obj.put("lastActiveDayEpoch", lastActiveDayEpoch);
+        obj.put("recommendationScore", recommendationScore);
+        obj.put("priorityLevel", priorityLevel);
+        obj.put("retryCount", retryCount);
+        obj.put("failureReason", failureReason);
         return obj;
     }
 
@@ -59,7 +92,16 @@ public final class SmartDownloadTrack {
         track.cachedAtMs = obj.optLong("cachedAtMs", 0L);
         track.isCached = obj.optBoolean("isCached", false);
         track.isPinned = obj.optBoolean("isPinned", false);
+        track.isProtected = obj.optBoolean("isProtected", false);
+        track.isLiked = obj.optBoolean("isLiked", false);
+        track.isExcluded = obj.optBoolean("isExcluded", false);
         track.sizeBytes = obj.optLong("sizeBytes", 0L);
+        track.activeDayCount = obj.optInt("activeDayCount", track.playCount > 0 ? 1 : 0);
+        track.lastActiveDayEpoch = obj.optLong("lastActiveDayEpoch", 0L);
+        track.recommendationScore = obj.optDouble("recommendationScore", 0.0);
+        track.priorityLevel = obj.optInt("priorityLevel", PRIORITY_NORMAL);
+        track.retryCount = obj.optInt("retryCount", 0);
+        track.failureReason = obj.optString("failureReason", "");
         return track;
     }
 }
