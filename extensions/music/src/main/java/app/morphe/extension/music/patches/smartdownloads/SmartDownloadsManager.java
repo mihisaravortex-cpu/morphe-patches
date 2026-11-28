@@ -15,6 +15,7 @@ import app.morphe.extension.music.settings.Settings;
 import app.morphe.extension.music.shared.VideoInformation;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
+import app.morphe.extension.shared.patches.OfflineVideoExporter;
 
 public final class SmartDownloadsManager {
 
@@ -99,6 +100,21 @@ public final class SmartDownloadsManager {
             return Integer.parseInt(value.trim());
         } catch (NumberFormatException ex) {
             return fallback;
+        }
+    }
+
+    public void syncWithOfflineStorage() {
+        try {
+            for (SmartDownloadTrack t : store.getAllTracksSorted()) {
+                boolean offlineReady = OfflineVideoExporter.isExportable(t.videoId);
+                if (t.isCached && !offlineReady) {
+                    store.markEvicted(t.videoId, "Removed from YT Music Downloads");
+                } else if (t.isDownloading && offlineReady) {
+                    store.markCached(t.videoId, System.currentTimeMillis(), 0L);
+                }
+            }
+        } catch (Exception ex) {
+            Logger.printDebug(() -> "SmartDownloads: syncWithOfflineStorage skipped", ex);
         }
     }
 
@@ -203,8 +219,6 @@ public final class SmartDownloadsManager {
     private void onValidPlayCompleted(@NonNull String videoId, long nowMs) {
         SmartDownloadTrack track = store.recordValidPlay(videoId, nowMs, activeTitle, activeArtist);
         worker.reprioritize(store, getPlayThreshold());
-        Logger.printDebug(() -> "SmartDownloads: play #" + track.playCount
-                + " score=" + track.recommendationScore + " for " + track.displayName());
 
         if (!track.isCached && !track.isExcluded && track.playCount >= getPlayThreshold()) {
             int priority = SmartScoringEngine.computePriority(track, false, getPlayThreshold());
@@ -221,6 +235,7 @@ public final class SmartDownloadsManager {
     }
 
     public void runMaintenance() {
+        syncWithOfflineStorage();
         long now = System.currentTimeMillis();
 
         int resetDays = getRePersonalizeDays();
@@ -254,7 +269,6 @@ public final class SmartDownloadsManager {
     }
 
     public int runManualCleanupNow() {
-        long now = System.currentTimeMillis();
         List<SmartDownloadTrack> candidates = previewCleanupCandidates();
         for (SmartDownloadTrack t : candidates) {
             evictTrack(t.videoId, "Manual cleanup");
@@ -285,7 +299,11 @@ public final class SmartDownloadsManager {
         store.excludeTrack(videoId);
     }
 
-    void onTrackDownloadDispatched(@NonNull String videoId) {
+    void onTrackDownloadStarted(@NonNull String videoId) {
+        store.markDownloading(videoId, System.currentTimeMillis());
+    }
+
+    void onTrackDownloadVerified(@NonNull String videoId) {
         store.markCached(videoId, System.currentTimeMillis(), 0L);
     }
 
