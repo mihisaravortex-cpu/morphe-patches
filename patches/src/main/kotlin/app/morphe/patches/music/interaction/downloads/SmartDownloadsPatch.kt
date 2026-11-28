@@ -67,6 +67,12 @@ private val smartDownloadsResourcePatch = patch {
                         key = "morphe_smart_downloads_max_songs",
                         tag = "app.morphe.extension.music.settings.preference.MaxSmartDownloadsPreference"
                     ),
+                    ListPreference(
+                        key = "morphe_smart_downloads_max_storage_mb",
+                        tag = "app.morphe.extension.music.settings.preference.MaxSmartStoragePreference"
+                    ),
+                    ListPreference("morphe_smart_downloads_optimization_mode"),
+                    ListPreference("morphe_smart_downloads_cleanup_mode"),
                     ListPreference("morphe_smart_downloads_inactivity_days"),
                     ListPreference("morphe_smart_downloads_repersonalize_days"),
                     SwitchPreference("morphe_smart_downloads_wifi_only"),
@@ -88,7 +94,7 @@ private val smartDownloadsResourcePatch = patch {
 
 val smartDownloadsPatch = patch(
     name = "Smart Downloads",
-    description = "Automatically caches frequently played songs offline with LRU eviction, pinning, and song-by-song management.",
+    description = "Local-first intelligent Smart Cache with on-device scoring, priority queue, storage optimizer, and insights dashboard.",
 ) {
     dependsOn(
         smartDownloadsResourcePatch,
