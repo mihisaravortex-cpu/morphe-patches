@@ -364,4 +364,40 @@
         <item>30</item>
         <item>60</item>
     </string-array>
+<string-array name="morphe_smart_downloads_max_storage_mb_entries">
+        <item>250 MB</item>
+        <item>500 MB</item>
+        <item>1 GB (Default)</item>
+        <item>2 GB</item>
+        <item>Custom…</item>
+    </string-array>
+    <string-array name="morphe_smart_downloads_max_storage_mb_entry_values">
+        <item>250</item>
+        <item>500</item>
+        <item>1024</item>
+        <item>2048</item>
+        <item>custom</item>
+    </string-array>
+
+    <string-array name="morphe_smart_downloads_optimization_mode_entries">
+        <item>Conservative</item>
+        <item>Balanced (Default)</item>
+        <item>Maximum</item>
+    </string-array>
+    <string-array name="morphe_smart_downloads_optimization_mode_entry_values">
+        <item>conservative</item>
+        <item>balanced</item>
+        <item>maximum</item>
+    </string-array>
+
+    <string-array name="morphe_smart_downloads_cleanup_mode_entries">
+        <item>Automatic (Default)</item>
+        <item>Manual only</item>
+        <item>Never</item>
+    </string-array>
+    <string-array name="morphe_smart_downloads_cleanup_mode_entry_values">
+        <item>auto</item>
+        <item>manual</item>
+        <item>never</item>
+    </string-array>
 </resources>
