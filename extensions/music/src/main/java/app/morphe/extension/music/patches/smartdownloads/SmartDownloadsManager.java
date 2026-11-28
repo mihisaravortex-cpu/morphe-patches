@@ -9,6 +9,8 @@ import androidx.annotation.Nullable;
 
 import java.io.File;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import app.morphe.extension.music.settings.Settings;
@@ -27,6 +29,7 @@ public final class SmartDownloadsManager {
 
     private final SmartDownloadStore store = new SmartDownloadStore();
     private final SmartDownloadWorker worker = new SmartDownloadWorker(this);
+    private final ExecutorService maintenanceExecutor = Executors.newSingleThreadExecutor();
 
     private volatile String activeVideoId = "";
     private volatile String activeTitle = "";
@@ -175,7 +178,7 @@ public final class SmartDownloadsManager {
         countedCurrentPlay = false;
 
         if (isEnabled()) {
-            runMaintenance();
+            maintenanceExecutor.submit(this::runMaintenance);
         }
     }
 
