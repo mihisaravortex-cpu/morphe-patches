@@ -176,19 +176,6 @@ val smartDownloadsPatch = patch(
                 "invoke-static { p0 }, $EXTENSION_CLASS->setOfflineHandler($OFFLINE_HANDLER_INTERFACE)V"
             )
 
-            val saveCallRef = offlineFp.instructionMatches.first().methodReference
-            val currentSaveIdx = offlineFp.method.indexOfFirstInstructionOrThrow(
-                methodCall(
-                    definingClass = saveCallRef.definingClass,
-                    name = saveCallRef.name,
-                    parameters = saveCallRef.parameterTypes.map { it.toString() },
-                    returnType = saveCallRef.returnType
-                )
-            )
-            offlineFp.method.addInstruction(
-                currentSaveIdx,
-                "invoke-static { }, $EXTENSION_CLASS->onDebugSaveCallReached()V"
-            )
             offlineFp.method.addInstructions(
                 0,
                 """
