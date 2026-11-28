@@ -67,13 +67,13 @@ public class SmartCacheStatusPreference extends Preference {
     private void showDashboard() {
         Context context = getContext();
         SmartDownloadsManager manager = SmartDownloadsManager.getInstance();
+        manager.syncWithOfflineStorage();
         setSummary(manager.getStatusSummary());
 
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 6));
 
-        // Header summary
         TextView header = new TextView(context);
         header.setText(manager.getStatusSummary() + " • " + manager.getPendingCount() + " pending");
         header.setTextColor(0xFF81C784);
@@ -81,14 +81,12 @@ public class SmartCacheStatusPreference extends Preference {
         header.setPadding(0, 0, 0, dp(context, 8));
         root.addView(header);
 
-        // Tabs row
         HorizontalScrollView tabScroll = new HorizontalScrollView(context);
         LinearLayout tabRow = new LinearLayout(context);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         tabScroll.addView(tabRow);
         root.addView(tabScroll);
 
-        // Controls row (Search + Sort)
         LinearLayout controls = new LinearLayout(context);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER_VERTICAL);
@@ -106,17 +104,21 @@ public class SmartCacheStatusPreference extends Preference {
         Button sortBtn = new Button(context);
         sortBtn.setText("Sort: Score");
         sortBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sortBtn.setTextColor(Color.WHITE);
         sortBtn.setAllCaps(false);
+        GradientDrawable sortBg = new GradientDrawable();
+        sortBg.setColor(0xFF2C2C2C);
+        sortBg.setCornerRadius(dp(context, 8));
+        sortBtn.setBackground(sortBg);
+        sortBtn.setPadding(dp(context, 12), dp(context, 6), dp(context, 12), dp(context, 6));
         controls.addView(sortBtn);
         root.addView(controls);
 
-        // Track list view
         ListView listView = new ListView(context);
         listView.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 340)));
         root.addView(listView);
 
-        // Info scroll view for Overview / Activity / Insights
         ScrollView infoScroll = new ScrollView(context);
         infoScroll.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 340)));
@@ -267,9 +269,10 @@ public class SmartCacheStatusPreference extends Preference {
 
     private static String buildOverviewText(SmartDownloadsManager manager) {
         List<SmartDownloadTrack> all = manager.getAllTracksSorted();
-        int cached = 0, pinned = 0, prot = 0, liked = 0, failed = 0;
+        int cached = 0, downloading = 0, pinned = 0, prot = 0, liked = 0, failed = 0;
         for (SmartDownloadTrack t : all) {
             if (t.isCached) cached++;
+            if (t.isDownloading) downloading++;
             if (t.isPinned) pinned++;
             if (t.isProtected) prot++;
             if (t.isLiked) liked++;
@@ -282,10 +285,11 @@ public class SmartCacheStatusPreference extends Preference {
         int cleanupCount = manager.previewCleanupCandidates().size();
 
         return "CACHE OVERVIEW\n"
-                + "• Cached Songs: " + cached + " / " + SmartDownloadsManager.getMaxCapacity() + "\n"
+                + "• Verified Cached: " + cached + " / " + SmartDownloadsManager.getMaxCapacity() + "\n"
+                + "• Downloading: " + downloading + "\n"
                 + "• Pinned / Protected: " + pinned + " pinned, " + prot + " protected\n"
                 + "• Liked Tracked: " + liked + "\n"
-                + "• Pending Downloads: " + manager.getPendingCount() + "\n"
+                + "• Pending Queue: " + manager.getPendingCount() + "\n"
                 + "• Failed Downloads: " + failed + "\n\n"
                 + "STORAGE INSIGHTS\n"
                 + "• Estimated Cache Used: " + usedMb + " MB\n"
@@ -420,9 +424,10 @@ public class SmartCacheStatusPreference extends Preference {
             title.setEllipsize(TextUtils.TruncateAt.END);
             col.addView(title);
 
+            String statusLabel = t.isCached ? "Cached"
+                    : (t.isDownloading ? "Downloading…" : (t.playCount + "/" + threshold + " plays"));
             StringBuilder meta = new StringBuilder();
-            meta.append(t.isCached ? "Cached" : (t.playCount + "/" + threshold + " plays"));
-            meta.append(" • ★").append(t.recommendationScore);
+            meta.append(statusLabel).append(" • ★").append(t.recommendationScore);
             if (t.isPinned) meta.append(" • 📌");
             if (t.isProtected) meta.append(" • 🛡");
             if (t.isLiked) meta.append(" • ❤");
@@ -430,8 +435,11 @@ public class SmartCacheStatusPreference extends Preference {
 
             TextView sub = new TextView(context);
             sub.setText(meta.toString());
-            sub.setTextColor(!t.failureReason.isEmpty() ? 0xFFE57373
-                    : (t.isEvictionProtected() ? 0xFFFFB74D : (t.isCached ? 0xFF81C784 : 0xFFB0B0B0)));
+            int color = !t.failureReason.isEmpty() ? 0xFFE57373
+                    : (t.isDownloading ? 0xFF4FC3F7
+                    : (t.isEvictionProtected() ? 0xFFFFB74D
+                    : (t.isCached ? 0xFF81C784 : 0xFFB0B0B0)));
+            sub.setTextColor(color);
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             col.addView(sub);
 
