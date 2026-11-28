@@ -1088,5 +1088,11 @@ Lyrics come from third-party services that are not affiliated with, sponsored, o
     <string name="morphe_smart_downloads_repersonalize_now_summary">Clear non-pinned cached songs and rebuild from upcoming plays</string>
     <string name="morphe_smart_downloads_like_boost_title">Instant cache on Like</string>
     <string name="morphe_smart_downloads_battery_guard_title">Pause on low battery (&lt;15%)</string>
- </resources>
+    <string name="morphe_smart_downloads_max_storage_mb_title">Max cache storage</string>
+    <string name="morphe_smart_downloads_max_storage_mb_summary">Storage budget for smart-cached songs (minimum 250 MB)</string>
+    <string name="morphe_smart_downloads_optimization_mode_title">Storage optimization mode</string>
+    <string name="morphe_smart_downloads_optimization_mode_summary">Balance between storage savings and song availability</string>
+    <string name="morphe_smart_downloads_cleanup_mode_title">Usage-based cleanup mode</string>
+    <string name="morphe_smart_downloads_cleanup_mode_summary">Controls how inactive low-engagement tracks are removed</string>
+</resources>
  
