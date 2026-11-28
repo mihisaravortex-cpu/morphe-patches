@@ -36,7 +36,7 @@ public final class SmartDownloadStore {
     private static final String BACKUP_FILE = "Morphe_SmartCache_Backup.json";
 
     public static final class ActivityEvent {
-        public final String type; // CACHED, REMOVED, QUALIFIED, FAILED
+        public final String type;
         public final String videoId;
         public final String label;
         public final String detail;
@@ -213,16 +213,26 @@ public final class SmartDownloadStore {
         saveLocked();
     }
 
+    public synchronized void markDownloading(@NonNull String videoId, long nowMs) {
+        ensureLoaded();
+        SmartDownloadTrack track = getOrCreateLocked(videoId, nowMs);
+        track.isDownloading = true;
+        track.isCached = false;
+        track.failureReason = "";
+        saveLocked();
+    }
+
     public synchronized void markCached(@NonNull String videoId, long nowMs, long sizeBytes) {
         ensureLoaded();
         SmartDownloadTrack track = getOrCreateLocked(videoId, nowMs);
+        track.isDownloading = false;
         track.isCached = true;
         track.cachedAtMs = nowMs;
         track.sizeBytes = sizeBytes;
         track.retryCount = 0;
         track.failureReason = "";
         track.recommendationScore = SmartScoringEngine.computeRecommendationScore(track, nowMs);
-        addActivityLocked("CACHED", videoId, track.displayName(), "Offline ready", nowMs);
+        addActivityLocked("CACHED", videoId, track.displayName(), "Verified offline", nowMs);
         saveLocked();
     }
 
@@ -230,6 +240,8 @@ public final class SmartDownloadStore {
         ensureLoaded();
         SmartDownloadTrack track = tracks.get(videoId);
         if (track == null) return;
+        track.isDownloading = false;
+        track.isCached = false;
         track.retryCount++;
         track.failureReason = reason;
         addActivityLocked("FAILED", videoId, track.displayName(), reason, System.currentTimeMillis());
@@ -244,6 +256,7 @@ public final class SmartDownloadStore {
         ensureLoaded();
         SmartDownloadTrack track = tracks.get(videoId);
         if (track != null) {
+            track.isDownloading = false;
             track.isCached = false;
             track.cachedAtMs = 0L;
             track.sizeBytes = 0L;
@@ -268,6 +281,7 @@ public final class SmartDownloadStore {
         ensureLoaded();
         SmartDownloadTrack track = tracks.get(videoId);
         if (track != null) {
+            track.isDownloading = false;
             track.isCached = false;
             track.isPinned = false;
             track.isProtected = false;
@@ -388,7 +402,7 @@ public final class SmartDownloadStore {
         while (it.hasNext()) {
             SmartDownloadTrack t = it.next().getValue();
             if (t.isEvictionProtected()) continue;
-            if (t.isCached) toDelete.add(t.videoId);
+            if (t.isCached || t.isDownloading) toDelete.add(t.videoId);
             deleteThumbnail(t.videoId);
             it.remove();
         }
@@ -437,16 +451,17 @@ public final class SmartDownloadStore {
                 if (incoming.videoId.isEmpty()) continue;
 
                 boolean wasCachedInBackup = incoming.isCached;
-                // Never falsely mark unverified audio as cached after restore; revalidate via native pipeline.
                 SmartDownloadTrack existing = tracks.get(incoming.videoId);
                 if (existing == null || !existing.isCached) {
                     incoming.isCached = false;
+                    incoming.isDownloading = false;
                     incoming.cachedAtMs = 0L;
                     if (wasCachedInBackup && !incoming.isExcluded) {
                         requeue.add(incoming.videoId);
                     }
                 } else {
                     incoming.isCached = true;
+                    incoming.isDownloading = false;
                     incoming.cachedAtMs = existing.cachedAtMs;
                 }
                 incoming.recommendationScore = SmartScoringEngine.computeRecommendationScore(incoming, now);
@@ -538,6 +553,7 @@ public final class SmartDownloadStore {
         copy.lastPlayedMs = src.lastPlayedMs;
         copy.cachedAtMs = src.cachedAtMs;
         copy.isCached = src.isCached;
+        copy.isDownloading = src.isDownloading;
         copy.isPinned = src.isPinned;
         copy.isProtected = src.isProtected;
         copy.isLiked = src.isLiked;
