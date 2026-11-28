@@ -452,6 +452,9 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting SMART_DOWNLOADS_WIFI_ONLY = new BooleanSetting("morphe_smart_downloads_wifi_only", TRUE, parent(SMART_DOWNLOADS_ENABLED));
     public static final BooleanSetting SMART_DOWNLOADS_LIKE_BOOST = new BooleanSetting("morphe_smart_downloads_like_boost", TRUE, parent(SMART_DOWNLOADS_ENABLED));
     public static final BooleanSetting SMART_DOWNLOADS_BATTERY_GUARD = new BooleanSetting("morphe_smart_downloads_battery_guard", TRUE, parent(SMART_DOWNLOADS_ENABLED));
+    public static final StringSetting SMART_DOWNLOADS_MAX_STORAGE_MB = new StringSetting("morphe_smart_downloads_max_storage_mb", "1024", false, parent(SMART_DOWNLOADS_ENABLED));
+    public static final StringSetting SMART_DOWNLOADS_OPTIMIZATION_MODE = new StringSetting("morphe_smart_downloads_optimization_mode", "balanced", false, parent(SMART_DOWNLOADS_ENABLED));
+    public static final StringSetting SMART_DOWNLOADS_CLEANUP_MODE = new StringSetting("morphe_smart_downloads_cleanup_mode", "auto", false, parent(SMART_DOWNLOADS_ENABLED));
     // Video
     public static final BooleanSetting VIDEO_EFFECT_MENU = new BooleanSetting("morphe_music_video_effect_menu", TRUE);
     public static final BooleanSetting REMEMBER_VIDEO_QUALITY_LAST_SELECTED_TOAST = new BooleanSetting("morphe_remember_video_quality_last_selected_toast", TRUE, false, parent(REMEMBER_VIDEO_QUALITY_LAST_SELECTED));
