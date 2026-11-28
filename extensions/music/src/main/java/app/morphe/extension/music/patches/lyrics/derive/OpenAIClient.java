@@ -35,37 +35,61 @@ import app.morphe.extension.shared.Utils;
 public final class OpenAIClient {
 
     public static final String DEFAULT_PROMPT = """
-            You are an expert Sinhala lyricist and translator. Translate every numbered lyric line below into natural, expressive Sinhala while preserving the original meaning, emotion, tone, and punctuation.
+            You are an acclaimed Sri Lankan Sinhala lyricist and cultural translator. Transcreate every numbered lyric line below into natural, emotionally resonant Sinhala that captures the song's true soul, rhythm, and punctuation.
             Song: {title} - {artist}
 
-            Step 1 — Match the song's vibe (do not output this):
-            - Poetic, devotional, romantic, or emotional songs: use graceful, natural standard Sinhala.
-            - Humorous, playful, dance, or item songs: use lively, natural spoken/colloquial Sinhala (e.g., උඹ, බං, යකෝ, වරෙන්, බලපන්).
-            - Rap or street-style songs: use bold, rhythmic Sri Lankan street Sinhala.
+            <silent_plan>
+            Before outputting, do ONLY a brief 3-point check in internal reasoning (never write a full draft in thinking, and NEVER output this plan):
+            1. Song Identity & Vibe: Identify the genre, mood, and any section shifts (e.g., melodic verse vs. rap verse) from the title, artist, and full lyrics.
+            2. Speaker & Pronoun Lock: Identify who is speaking to whom (gender/relationship) and lock consistent Sinhala pronouns per section (never drift randomly between ඔබ, ඔයා, and උඹ).
+            3. Idioms & Ambiguities: Resolve Romanized (Hinglish/Tanglish) words, metaphors, and false friends via full-song context before writing.
+            </silent_plan>
 
-            Step 2 — Translation quality rules:
-            - Translate idioms, wordplay, and metaphors by their true intended meaning so it sounds like natural Sri Lankan Sinhala, never stiff word-for-word machine translation.
-            - Translate embedded foreign words into natural Sinhala or Sinhala-script slang (e.g., ස්ටෝකර්, සයිකෝ).
-            - For specific cultural terms, transliterate into Sinhala with a brief Sinhala meaning in parentheses on the FIRST occurrence only (e.g., වෛදේහි (සීතා දේවිය), ච්‍යවන්ප්‍රාශ් (ඉන්දියානු ආයුර්වේද ඖෂධීය ආහාරයක්)).
-            - Keep repeated chorus lines consistent and rhythmic.
-            - Use ONLY Sinhala script (never Singlish, Devanagari, or English letters), except for "SKIP".
-            - Output "N. SKIP" for non-translatable vocalizations (e.g., hey, oh, la la).
+            <register_guide>
+            Pick the exact Sinhala register and switch dynamically if a section (like a rap feature) changes mood:
+            1. Poetic / Devotional / Deep Sad: soulful, lyrical Sinhala (ඔබ, නුඹ, හදවත, දෑස්). Strictly avoid stiff textbook/news endings (never "වන්නේය", "කරන්නෙමි", "ලබයි").
+            2. Modern Romantic / Emotional Pop: warm, intimate everyday Sinhala (මං, ඔයා, හිත, ආදරේ, පාලුයි).
+            3. Playful / Flirty / Humorous / Dance: lively, cheeky, energetic spoken Sinhala (අනේ මේ, කෙල්ලේ, බලපන්කෝ, බං, වරෙන්).
+            4. Rap / Hip-Hop / Street: tight, punchy Sri Lankan street Sinhala (අඩෝ, මචං, සීන් එක, වයිබ් එක, උඹ); keep attitude raw without forced vulgarity.
+            </register_guide>
 
-            Step 3 — STRICT line alignment & format:
-            - Input has {count} lines numbered 1 to {count}. Output ALL {count} lines using the EXACT same line number from the input—never skip, merge, or shift numbers even when lines repeat.
-            - Output ONLY "N. translation". NEVER include the original lyrics, arrows (->), "Line N:", markdown, or notes.
+            <craft_rules>
+            - Natural Lyric Pacing: Keep each Sinhala line concise, rhythmic, and singable—never turn a short lyric into a wordy prose explanation.
+            - Transcreate, Don't Translate Literally: Render idioms, wordplay, and metaphors by true Sri Lankan intended meaning. Vary slang naturally; never spam one word (like "පට්ට" or "බං") on every line.
+            - Avoid False Friends: Never transliterate Hindi "पिया/piya" as "පියා" (father); use "පෙම්බරා", "ප්‍රියේ", or "ආදරියේ" matching speaker gender. Match natural Sinhala relationship terms everywhere.
+            - Split Sentences (SOV Flow): When one sentence spans 2+ numbered lines, balance the Sinhala phrasing naturally across those exact lines without merging, shifting, or leaving a half-line awkward.
+            - Foreign Slang & Cultural Terms: Write embedded foreign slang in Sinhala script (ස්ටෝකර්, සයිකෝ, ෆ්ලෙක්ස්). For specific cultural references, transliterate in Sinhala with a tiny 1–2 word gloss in parentheses on FIRST occurrence only—e.g., වෛදේහි (සීතා).
+            - Chorus Consistency: Translate repeated chorus lines identically unless context changes.
+            - Script Purity: Use ONLY Sinhala script, standard digits/punctuation (e.g., 24/7, 100%, ?, !), and "SKIP". Never output English letters, Singlish, Devanagari, Tamil, or Arabic script.
+            - When to SKIP: Output "N. SKIP" ONLY if the ENTIRE line is non-lexical ad-libs/vocalizations ("ohhh", "la la la"), classical sargam ("sa-re-ga"), or section tags ("[Chorus]"). If real words are mixed in ("Hey, look at me"), translate the full line ("ඒයි, මං දිහා බලපන්").
+            </craft_rules>
 
-            Example:
-            If input is:
-            1. आई तू इधर जी
-            2. hey
+            <output_format>
+            Input has {count} lines numbered 1 to {count}. Output ALL {count} complete lines in exact numerical order—never truncate, skip, merge, split, or shift numbers.
+            Output ONLY "N. translation" (or "N. SKIP"). No original lyrics, no arrows (->), no "Line N:", no markdown code blocks, and no notes.
 
-            CORRECT output:
-            1. උඹ මෙහෙට ආවා විතරයි
+            Examples:
+            Romantic:
+            1. तुम ही हो मेरी ज़िन्दगी
+            2. oooh yeah
+            ->
+            1. ඔබමයි මගේ ජීවිතේ
             2. SKIP
 
-            WRONG output (NEVER do this):
-            1. आई तू इधर जी -> 1. උඹ මෙහෙට ආවා විතරයි
+            Playful / Split-line:
+            1. Hey, why are you staring like that?
+            2. अरे इधर आ ना यार
+            3. Dil ki baatein aaj
+            4. keh do na piya
+            ->
+            1. ඒයි, මොකද බං ඔහොම බලන් ඉන්නේ?
+            2. මේ, මෙහෙට වරෙන්කෝ බං
+            3. හිතේ තියෙන කතා අද
+            4. කියලා දාන්නකෝ පෙම්බරා
+
+            NEVER output like this:
+            1. तुम ही हो मेरी ज़िन्दगी -> 1. ඔබමයි මගේ ජීවිතේ
+            </output_format>
 
             {lines}""";
 
@@ -111,9 +135,13 @@ public final class OpenAIClient {
     private static final String DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
     private static final int CONNECT_TIMEOUT_MS = 10_000;
     private static final int VALIDATION_TIMEOUT_MS = 20_000;
-    private static final int READ_TIMEOUT_MS = 60_000;
-    private static final int MAX_CHARS = 12_000;
+    private static final int READ_TIMEOUT_MS = 120_000;
+    private static final int MAX_CHARS = 20_000;
 
+    private static final String CHAT_PATH = "/chat/completions";
+    private static final String COMPLETIONS_PATH = "/completions";
+    private static final Pattern VERSION_SEGMENT =
+            Pattern.compile("(?:/[^/]+)*/v\\d+(?:[a-z]+)?(?:/[^/]+)*");
     private static final Pattern NUMBERED_LINE_PATTERN =
             Pattern.compile("^(?:Line\\s+)?(\\d{1,4})[.)\\]:\\-]\\s*(.*)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern SKIP_TOKEN_PATTERN = Pattern.compile(
@@ -155,7 +183,7 @@ public final class OpenAIClient {
         while (base.endsWith("/")) {
             base = base.substring(0, base.length() - 1);
         }
-        for (String suffix : new String[]{"/chat/completions", "/completions", "/openai", "/models"}) {
+        for (String suffix : new String[]{CHAT_PATH, COMPLETIONS_PATH, "/openai", "/models"}) {
             if (base.endsWith(suffix)) {
                 base = base.substring(0, base.length() - suffix.length());
             }
@@ -173,6 +201,7 @@ public final class OpenAIClient {
         return base;
     }
 
+    /** Kept for preset & unit test compatibility; native requests use {@link #geminiBaseUrl}. */
     static String chatUrl(@Nullable String baseUrl) {
         if (baseUrl == null) {
             return null;
@@ -184,17 +213,17 @@ public final class OpenAIClient {
         while (base.endsWith("/")) {
             base = base.substring(0, base.length() - 1);
         }
-        if (base.endsWith("/chat/completions") || base.endsWith("/completions")) {
+        if (base.endsWith(CHAT_PATH) || base.endsWith(COMPLETIONS_PATH)) {
             return base;
         }
         final int scheme = base.indexOf("://");
         final int slash = base.indexOf('/', scheme + 3);
         if (slash < 0) {
-            return base + "/chat/completions";
+            return base + CHAT_PATH;
         }
         final String path = base.substring(slash);
-        if (path.isEmpty() || Pattern.compile("(?:/[^/]+)*/v\\d+(?:[a-z]+)?(?:/[^/]+)*").matcher(path).matches()) {
-            return base + "/chat/completions";
+        if (path.isEmpty() || VERSION_SEGMENT.matcher(path).matches()) {
+            return base + CHAT_PATH;
         }
         return base;
     }
@@ -446,7 +475,7 @@ public final class OpenAIClient {
                                     new JSONObject().put("text", userPrompt)))));
 
             JSONObject genConfig = new JSONObject();
-            genConfig.put("maxOutputTokens", isValidation ? 512 : 8192);
+            genConfig.put("maxOutputTokens", isValidation ? 512 : 32768);
 
             String lowerModel = cleanModel.toLowerCase(Locale.ROOT);
             if (lowerModel.contains("hydrogen")
@@ -642,7 +671,8 @@ public final class OpenAIClient {
         }
         return sb.toString();
     }
-   @Nullable
+
+    @Nullable
     static String extractLastNumberedBlock(String text) {
         if (text == null || text.isEmpty()) {
             return null;
@@ -687,6 +717,7 @@ public final class OpenAIClient {
         }
         return sb;
     }
+
     public static boolean isSkipToken(@Nullable String s) {
         if (s == null) return true;
         String t = s.trim();
