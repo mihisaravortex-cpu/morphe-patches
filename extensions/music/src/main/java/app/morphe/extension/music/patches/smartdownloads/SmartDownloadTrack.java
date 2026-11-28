@@ -7,7 +7,7 @@ import org.json.JSONObject;
 
 public final class SmartDownloadTrack {
 
-    public static final long DEFAULT_ESTIMATED_BYTES = 4_500_000L; // ~4.5 MB fallback estimate
+    public static final long DEFAULT_ESTIMATED_BYTES = 4_500_000L;
 
     public static final int PRIORITY_NORMAL = 0;
     public static final int PRIORITY_MEDIUM = 1;
@@ -22,6 +22,7 @@ public final class SmartDownloadTrack {
     public long lastPlayedMs;
     public long cachedAtMs;
     public boolean isCached;
+    public boolean isDownloading;
     public boolean isPinned;
     public boolean isProtected;
     public boolean isLiked;
@@ -67,6 +68,7 @@ public final class SmartDownloadTrack {
         obj.put("lastPlayedMs", lastPlayedMs);
         obj.put("cachedAtMs", cachedAtMs);
         obj.put("isCached", isCached);
+        obj.put("isDownloading", isDownloading);
         obj.put("isPinned", isPinned);
         obj.put("isProtected", isProtected);
         obj.put("isLiked", isLiked);
@@ -91,6 +93,7 @@ public final class SmartDownloadTrack {
         track.lastPlayedMs = obj.optLong("lastPlayedMs", 0L);
         track.cachedAtMs = obj.optLong("cachedAtMs", 0L);
         track.isCached = obj.optBoolean("isCached", false);
+        track.isDownloading = obj.optBoolean("isDownloading", false);
         track.isPinned = obj.optBoolean("isPinned", false);
         track.isProtected = obj.optBoolean("isProtected", false);
         track.isLiked = obj.optBoolean("isLiked", false);
