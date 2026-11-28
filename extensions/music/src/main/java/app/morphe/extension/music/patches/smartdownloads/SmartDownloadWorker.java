@@ -7,12 +7,12 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.BatteryManager;
-import android.os.StatFs;
 
 import androidx.annotation.NonNull;
 
-import java.util.Queue;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -21,14 +21,32 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
 
+/**
+ * Priority-based, sequential, throttled download worker with bounded retries.
+ */
 public final class SmartDownloadWorker {
 
     private static final long DELAY_BETWEEN_DOWNLOADS_MS = 7_000L;
     private static final long RETRY_GUARD_DELAY_MS = 30_000L;
-    private static final long MIN_FREE_STORAGE_BYTES = 500L * 1024L * 1024L; // 500 MB
     private static final int MIN_BATTERY_PCT = 15;
+    private static final int MAX_RETRIES = 3;
 
-    private final Queue<String> queue = new ConcurrentLinkedQueue<>();
+    public static final class QueueItem {
+        public final String videoId;
+        public int priority;
+        public double score;
+        public final long enqueuedAtMs;
+        public int attempts;
+
+        QueueItem(String videoId, int priority, double score, long enqueuedAtMs) {
+            this.videoId = videoId;
+            this.priority = priority;
+            this.score = score;
+            this.enqueuedAtMs = enqueuedAtMs;
+        }
+    }
+
+    private final List<QueueItem> queue = new ArrayList<>();
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
     private final AtomicBoolean scheduled = new AtomicBoolean(false);
     private final SmartDownloadsManager manager;
@@ -37,22 +55,85 @@ public final class SmartDownloadWorker {
         this.manager = manager;
     }
 
-    public void enqueue(@NonNull String videoId) {
-        if (!queue.contains(videoId)) {
-            queue.offer(videoId);
-            Logger.printDebug(() -> "SmartDownloadWorker: queued " + videoId);
+    public void enqueue(@NonNull String videoId, int priority, double score) {
+        synchronized (queue) {
+            for (QueueItem item : queue) {
+                if (item.videoId.equals(videoId)) {
+                    if (priority > item.priority) item.priority = priority;
+                    if (score > item.score) item.score = score;
+                    sortQueueLocked();
+                    scheduleNext(500L);
+                    return;
+                }
+            }
+            queue.add(new QueueItem(videoId, priority, score, System.currentTimeMillis()));
+            sortQueueLocked();
         }
+        Logger.printDebug(() -> "SmartDownloadWorker: queued " + videoId + " prio=" + priority + " score=" + score);
         scheduleNext(500L);
     }
 
+    public void reprioritize(@NonNull SmartDownloadStore store, int playThreshold) {
+        synchronized (queue) {
+            for (QueueItem item : queue) {
+                SmartDownloadTrack t = store.getTrack(item.videoId);
+                if (t != null) {
+                    item.score = t.recommendationScore;
+                    if (item.priority < SmartDownloadTrack.PRIORITY_CRITICAL) {
+                        item.priority = SmartScoringEngine.computePriority(t, false, playThreshold);
+                    }
+                }
+            }
+            sortQueueLocked();
+        }
+    }
+
+    public void removeFromQueue(@NonNull String videoId) {
+        synchronized (queue) {
+            Iterator<QueueItem> it = queue.iterator();
+            while (it.hasNext()) {
+                if (it.next().videoId.equals(videoId)) {
+                    it.remove();
+                    break;
+                }
+            }
+        }
+    }
+
     public void clearQueue() {
-        queue.clear();
+        synchronized (queue) {
+            queue.clear();
+        }
+    }
+
+    public int getPendingCount() {
+        synchronized (queue) {
+            return queue.size();
+        }
+    }
+
+    public List<QueueItem> getPendingSnapshot() {
+        synchronized (queue) {
+            return new ArrayList<>(queue);
+        }
+    }
+
+    private void sortQueueLocked() {
+        queue.sort((a, b) -> {
+            int p = Integer.compare(b.priority, a.priority);
+            if (p != 0) return p;
+            int s = Double.compare(b.score, a.score);
+            if (s != 0) return s;
+            return Long.compare(a.enqueuedAtMs, b.enqueuedAtMs);
+        });
     }
 
     private void scheduleNext(long delayMs) {
-        if (queue.isEmpty()) {
-            scheduled.set(false);
-            return;
+        synchronized (queue) {
+            if (queue.isEmpty()) {
+                scheduled.set(false);
+                return;
+            }
         }
         if (scheduled.compareAndSet(false, true)) {
             executor.schedule(this::processOne, delayMs, TimeUnit.MILLISECONDS);
@@ -61,47 +142,62 @@ public final class SmartDownloadWorker {
 
     private void processOne() {
         scheduled.set(false);
-        if (!SmartDownloadsManager.isEnabled() || queue.isEmpty()) {
-            return;
+        if (!SmartDownloadsManager.isEnabled()) return;
+
+        synchronized (queue) {
+            if (queue.isEmpty()) return;
         }
 
         if (SmartDownloadsManager.isWifiOnly() && !isOnUnmeteredWifi()) {
-            Logger.printDebug(() -> "SmartDownloadWorker: waiting for unmetered Wi-Fi");
             scheduleNext(RETRY_GUARD_DELAY_MS);
             return;
         }
 
         if (SmartDownloadsManager.isBatteryGuardEnabled() && isLowBatteryAndNotCharging()) {
-            Logger.printDebug(() -> "SmartDownloadWorker: paused due to low battery (<15%)");
             scheduleNext(RETRY_GUARD_DELAY_MS);
             return;
         }
 
-        if (!hasEnoughStorage()) {
-            Logger.printDebug(() -> "SmartDownloadWorker: low storage (<500MB), skipping download");
+        if (SmartCleanupEngine.getAvailableDeviceBytes() < SmartCleanupEngine.MIN_DEVICE_FREE_BYTES) {
             scheduleNext(RETRY_GUARD_DELAY_MS);
             return;
         }
 
-        String videoId = queue.poll();
-        if (videoId == null) {
-            return;
+        QueueItem item;
+        synchronized (queue) {
+            if (queue.isEmpty()) return;
+            item = queue.remove(0);
         }
 
         try {
             manager.ensureCapacityForNewTrack();
-            boolean dispatched = SmartDownloadsPatch.dispatchOfflineAdd(videoId);
+            boolean dispatched = SmartDownloadsPatch.dispatchOfflineAdd(item.videoId);
             if (dispatched) {
-                manager.onTrackDownloadDispatched(videoId);
+                manager.onTrackDownloadDispatched(item.videoId);
             } else {
-                queue.offer(videoId);
+                handleRetry(item, "Offline dispatcher not ready");
             }
         } catch (Exception ex) {
-            Logger.printException(() -> "SmartDownloadWorker: failed to download " + videoId, ex);
+            Logger.printException(() -> "SmartDownloadWorker: failed " + item.videoId, ex);
+            handleRetry(item, ex.getClass().getSimpleName());
         }
 
-        if (!queue.isEmpty()) {
-            scheduleNext(DELAY_BETWEEN_DOWNLOADS_MS);
+        synchronized (queue) {
+            if (!queue.isEmpty()) {
+                scheduleNext(DELAY_BETWEEN_DOWNLOADS_MS);
+            }
+        }
+    }
+
+    private void handleRetry(QueueItem item, String reason) {
+        item.attempts++;
+        if (item.attempts < MAX_RETRIES) {
+            synchronized (queue) {
+                queue.add(item);
+                sortQueueLocked();
+            }
+        } else {
+            manager.onTrackDownloadFailed(item.videoId, reason + " (max retries)");
         }
     }
 
@@ -130,18 +226,6 @@ public final class SmartDownloadWorker {
         int level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
         int scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
         if (level < 0 || scale <= 0) return false;
-        int pct = (int) ((level * 100f) / scale);
-        return pct < MIN_BATTERY_PCT;
-    }
-
-    private static boolean hasEnoughStorage() {
-        Context context = Utils.getContext();
-        if (context == null) return true;
-        try {
-            StatFs stat = new StatFs(context.getFilesDir().getAbsolutePath());
-            return stat.getAvailableBytes() >= MIN_FREE_STORAGE_BYTES;
-        } catch (Exception ex) {
-            return true;
-        }
+        return ((int) ((level * 100f) / scale)) < MIN_BATTERY_PCT;
     }
 }
