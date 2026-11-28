@@ -20,16 +20,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
+import app.morphe.extension.shared.patches.OfflineVideoExporter;
 
-/**
- * Priority-based, sequential, throttled download worker with bounded retries.
- */
 public final class SmartDownloadWorker {
 
     private static final long DELAY_BETWEEN_DOWNLOADS_MS = 7_000L;
     private static final long RETRY_GUARD_DELAY_MS = 30_000L;
     private static final int MIN_BATTERY_PCT = 15;
     private static final int MAX_RETRIES = 3;
+    private static final long[] VERIFY_DELAYS_SEC = {5L, 10L, 15L, 25L, 35L, 45L};
 
     public static final class QueueItem {
         public final String videoId;
@@ -48,6 +47,7 @@ public final class SmartDownloadWorker {
 
     private final List<QueueItem> queue = new ArrayList<>();
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
+    private final ScheduledExecutorService verifier = Executors.newSingleThreadScheduledExecutor();
     private final AtomicBoolean scheduled = new AtomicBoolean(false);
     private final SmartDownloadsManager manager;
 
@@ -69,7 +69,7 @@ public final class SmartDownloadWorker {
             queue.add(new QueueItem(videoId, priority, score, System.currentTimeMillis()));
             sortQueueLocked();
         }
-        Logger.printDebug(() -> "SmartDownloadWorker: queued " + videoId + " prio=" + priority + " score=" + score);
+        Logger.printDebug(() -> "SmartDownloadWorker: queued " + videoId + " prio=" + priority);
         scheduleNext(500L);
     }
 
@@ -170,12 +170,17 @@ public final class SmartDownloadWorker {
         }
 
         try {
-            manager.ensureCapacityForNewTrack();
-            boolean dispatched = SmartDownloadsPatch.dispatchOfflineAdd(item.videoId);
-            if (dispatched) {
-                manager.onTrackDownloadDispatched(item.videoId);
+            if (OfflineVideoExporter.isExportable(item.videoId)) {
+                manager.onTrackDownloadVerified(item.videoId);
             } else {
-                handleRetry(item, "Offline dispatcher not ready");
+                manager.ensureCapacityForNewTrack();
+                boolean dispatched = SmartDownloadsPatch.dispatchOfflineAdd(item.videoId);
+                if (dispatched) {
+                    manager.onTrackDownloadStarted(item.videoId);
+                    scheduleVerify(item, 0);
+                } else {
+                    handleRetry(item, "Offline dispatcher not ready");
+                }
             }
         } catch (Exception ex) {
             Logger.printException(() -> "SmartDownloadWorker: failed " + item.videoId, ex);
@@ -189,6 +194,24 @@ public final class SmartDownloadWorker {
         }
     }
 
+    private void scheduleVerify(QueueItem item, int step) {
+        if (step >= VERIFY_DELAYS_SEC.length) {
+            handleRetry(item, "Download timed out in YT Music");
+            return;
+        }
+        verifier.schedule(() -> {
+            try {
+                if (OfflineVideoExporter.isExportable(item.videoId)) {
+                    manager.onTrackDownloadVerified(item.videoId);
+                } else {
+                    scheduleVerify(item, step + 1);
+                }
+            } catch (Exception ex) {
+                scheduleVerify(item, step + 1);
+            }
+        }, VERIFY_DELAYS_SEC[step], TimeUnit.SECONDS);
+    }
+
     private void handleRetry(QueueItem item, String reason) {
         item.attempts++;
         if (item.attempts < MAX_RETRIES) {
@@ -196,8 +219,9 @@ public final class SmartDownloadWorker {
                 queue.add(item);
                 sortQueueLocked();
             }
+            scheduleNext(DELAY_BETWEEN_DOWNLOADS_MS);
         } else {
-            manager.onTrackDownloadFailed(item.videoId, reason + " (max retries)");
+            manager.onTrackDownloadFailed(item.videoId, reason);
         }
     }
 
