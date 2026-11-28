@@ -7,6 +7,7 @@ import androidx.annotation.Nullable;
 
 import java.lang.ref.WeakReference;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
@@ -26,16 +27,21 @@ public final class SmartDownloadsPatch extends BaseInAppDownloadsPatch {
         void patch_handleOffline(byte[] commandBytes, byte[] endpointBytes);
     }
 
-    private static volatile WeakReference<CommandDispatcher> dispatcherRef = new WeakReference<>(null);
+    private static final CopyOnWriteArrayList<WeakReference<CommandDispatcher>> dispatchers =
+            new CopyOnWriteArrayList<>();
     private static volatile WeakReference<OfflineHandler> offlineHandlerRef = new WeakReference<>(null);
-    private static volatile boolean debugEntered = false;
-    private static volatile boolean debugSaveReached = false;
+    private static volatile boolean offlineEntered = false;
+    private static volatile boolean saveReached = false;
 
     private SmartDownloadsPatch() {
     }
 
     public static void setCommandDispatcher(@NonNull CommandDispatcher dispatcher) {
-        dispatcherRef = new WeakReference<>(dispatcher);
+        dispatchers.removeIf(ref -> ref.get() == null);
+        for (WeakReference<CommandDispatcher> ref : dispatchers) {
+            if (ref.get() == dispatcher) return;
+        }
+        dispatchers.add(new WeakReference<>(dispatcher));
     }
 
     public static void setOfflineHandler(@NonNull OfflineHandler handler) {
@@ -43,11 +49,11 @@ public final class SmartDownloadsPatch extends BaseInAppDownloadsPatch {
     }
 
     public static void onDebugOfflineEntered() {
-        debugEntered = true;
+        offlineEntered = true;
     }
 
     public static void onDebugSaveCallReached() {
-        debugSaveReached = true;
+        saveReached = true;
     }
 
     public static void onVideoTimeUpdate(long currentPlaybackTimeMs) {
@@ -89,33 +95,30 @@ public final class SmartDownloadsPatch extends BaseInAppDownloadsPatch {
 
     private static boolean dispatch(byte[] commandBytes, byte[] endpointBytes) {
         OfflineHandler offlineHandler = offlineHandlerRef.get();
-        CommandDispatcher dispatcher = dispatcherRef.get();
-        if (offlineHandler == null && dispatcher == null) {
+        if (offlineHandler == null && dispatchers.isEmpty()) {
             return false;
         }
         try {
             Utils.runOnMainThreadNowOrLater(() -> {
-                debugEntered = false;
-                debugSaveReached = false;
                 try {
-                    if (offlineHandler != null) {
-                        offlineHandler.patch_handleOffline(commandBytes, endpointBytes);
-                    } else {
-                        dispatcher.patch_resolveCommand(commandBytes);
+                    OfflineHandler direct = offlineHandlerRef.get();
+                    if (direct != null) {
+                        direct.patch_handleOffline(commandBytes, endpointBytes);
+                        return;
                     }
-                    if (Utils.getContext() != null) {
-                        String msg = "SmartDL: H=" + (offlineHandler != null ? 1 : 0)
-                                + " D=" + (dispatcher != null ? 1 : 0)
-                                + " E=" + (debugEntered ? 1 : 0)
-                                + " S=" + (debugSaveReached ? 1 : 0);
-                        Toast.makeText(Utils.getContext(), msg, Toast.LENGTH_LONG).show();
+                    for (WeakReference<CommandDispatcher> ref : dispatchers) {
+                        CommandDispatcher d = ref.get();
+                        if (d == null) continue;
+                        offlineEntered = false;
+                        d.patch_resolveCommand(commandBytes);
+                        if (offlineEntered) break;
                     }
                 } catch (Throwable ex) {
                     Logger.printException(() -> "SmartDownloads: dispatch error", ex);
                     if (Utils.getContext() != null) {
                         Toast.makeText(Utils.getContext(),
-                                "SmartDL Err: " + ex.getClass().getSimpleName() + ": " + ex.getMessage(),
-                                Toast.LENGTH_LONG).show();
+                                "SmartDL Err: " + ex.getClass().getSimpleName(),
+                                Toast.LENGTH_SHORT).show();
                     }
                 }
             });
