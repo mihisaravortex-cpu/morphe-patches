@@ -7,10 +7,12 @@
 
 package app.morphe.extension.youtube.patches;
 
+import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -32,6 +34,7 @@ import app.morphe.extension.shared.settings.preference.SeekBarPreference;
 import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.shared.ui.glass.GlassCapsuleDrawable;
 import app.morphe.extension.shared.ui.glass.GlassNavigationBarLayout;
+import app.morphe.extension.shared.ui.glass.LiquidGlassLensController;
 import app.morphe.extension.youtube.patches.NavigationBarPatch.NavigationBarStyle;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.NavigationBar;
@@ -80,6 +83,11 @@ public final class YouTubeGlassNavigationBar {
      */
     private static WeakReference<View> currentPivotBar = new WeakReference<>(null);
 
+    /**
+     * The interactive liquid glass lens controller for the current navigation bar.
+     */
+    private static WeakReference<LiquidGlassLensController> currentLensController = new WeakReference<>(null);
+
     static {
         if (ENABLED) {
             NavigationBar.addOnNavigationButtonChangedListener(button -> {
@@ -97,6 +105,28 @@ public final class YouTubeGlassNavigationBar {
 
     static boolean isEnabled() {
         return ENABLED;
+    }
+
+    private static boolean isInteractiveLiquidGlassEnabled() {
+        return ENABLED
+                && LiquidGlassLensController.isSupported()
+                && Settings.NAVIGATION_BAR_INTERACTIVE_LIQUID_GLASS.get();
+    }
+
+    static MotionEvent onTouchEvent(MotionEvent event) {
+        if (!isInteractiveLiquidGlassEnabled()) return event;
+
+        LiquidGlassLensController controller = currentLensController.get();
+        return controller != null ? controller.onTouchEvent(event) : event;
+    }
+
+    static void afterDispatchDraw(View navigationBar, Canvas canvas) {
+        if (!isInteractiveLiquidGlassEnabled()) return;
+
+        LiquidGlassLensController controller = currentLensController.get();
+        if (controller != null && navigationBar == currentPivotBar.get()) {
+            controller.afterDispatchDraw(canvas);
+        }
     }
 
     /**
@@ -478,6 +508,15 @@ public final class YouTubeGlassNavigationBar {
         }
     }
 
+    public static final class InteractiveLiquidGlassAvailability implements Setting.Availability {
+        @Override
+        public boolean isAvailable() {
+            return LiquidGlassLensController.isSupported()
+                    && Settings.NAVIGATION_BAR_GLASS.get()
+                    && Settings.NAVIGATION_BAR_STYLE.get() != NavigationBarStyle.OPAQUE;
+        }
+    }
+
     static void navigationTabCreated(NavigationButton button, View tabView) {
         if (!ENABLED) return;
 
@@ -506,6 +545,13 @@ public final class YouTubeGlassNavigationBar {
         CapsuleHost capsuleHost = new CapsuleHost(pivotBar);
         GlassCapsuleDrawable glass = new GlassCapsuleDrawable(pivotBar, capsuleHost, OPACITY_SCALE, false, getRimScale());
         currentDrawable = new WeakReference<>(glass);
+
+        if (isInteractiveLiquidGlassEnabled()) {
+            currentLensController = new WeakReference<>(
+                    new LiquidGlassLensController(pivotBar, capsuleHost, glass));
+        } else {
+            currentLensController = new WeakReference<>(null);
+        }
 
         // The height the app gives the bar, without the room below the buttons.
         ViewGroup.LayoutParams params = pivotBar.getLayoutParams();
