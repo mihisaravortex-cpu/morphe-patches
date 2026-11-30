@@ -131,7 +131,6 @@ private val navigationBarResourcePatch = patch {
         val hideSearchAppShortcut by hideSearchAppShortcutOption
         val hideSubscriptionsAppShortcut by hideSubscriptionsAppShortcutOption
 
-        // Verify the file has the expected nodes, even if the patch options are off.
         resourceXml("res/xml/main_shortcuts.xml").use { shortcuts ->
             mapOf(
                 "search-shortcut" to hideSearchAppShortcut,
@@ -147,12 +146,6 @@ private val navigationBarResourcePatch = patch {
     }
 }
 
-/**
- * Replaces an extension placeholder method, that takes the bytes of a navigation bar item proto,
- * with code that creates the navigation bar item with the factory of the app.
- * The constructor of the item also uses the decoded endpoint and tab identity of the proto,
- * so the whole factory is used instead of copying the constructor arguments of another item.
- */
 internal fun implementPivotBarItemBuilder(placeholder: Fingerprint) {
     val factory = PivotBarRendererFingerprint.method
     val pivotBarItemType = factory.parameterTypes.single().toString()
@@ -166,7 +159,6 @@ internal fun implementPivotBarItemBuilder(placeholder: Fingerprint) {
             "Ljava/lang/Object;",
             3,
             """
-                # The endpoints are extensions, which are lost if parsed without the registry.
                 sget-object v0, $pivotBarItemType->a:$pivotBarItemType
                 invoke-static { }, Lcom/google/protobuf/ExtensionRegistryLite;->getGeneratedRegistry()Lcom/google/protobuf/ExtensionRegistryLite;
                 move-result-object v1
@@ -185,12 +177,6 @@ internal fun implementPivotBarItemBuilder(placeholder: Fingerprint) {
     }
 }
 
-/**
- * The feature flags of the translucent navigation bar. The navigation bar covering the system navigation
- * buttons and the feed laid out behind it are only right with the window drawn behind the system
- * navigation buttons, which comes from the edge to edge feature flag. The Hide status bar patch can turn
- * that flag off, so the flags are overridden also without the Navigation bar patch, to keep them off then.
- */
 internal val translucentNavigationBarFeatureFlagsPatch = patch {
     dependsOn(sharedExtensionPatch)
 
@@ -205,7 +191,6 @@ internal val translucentNavigationBarFeatureFlagsPatch = patch {
                             TRANSLUCENT_NAVIGATION_BAR_STYLE_FLAG -> "useTranslucentNavigationBarStyle"
                             else -> "useTranslucentNavigationBarBackground"
                         }
-                        // Overrides every read of the flag in the method.
                         insertLiteralOverride(flag, "$EXTENSION_CLASS->$override(Z)Z")
                     }
                 }
@@ -270,6 +255,7 @@ val navigationBarPatch = patch(
             SwitchPreference("morphe_navigation_bar_animations", summary = true),
             ListPreference("morphe_navigation_bar_style"),
             SwitchPreference("morphe_navigation_bar_glass", summary = true),
+            SwitchPreference("morphe_navigation_bar_interactive_liquid_glass", summary = true),
             NonInteractivePreference(
                 key = "morphe_navigation_bar_glass_opacity",
                 tag = "app.morphe.extension.shared.settings.preference.SeekBarPreference"
@@ -280,7 +266,6 @@ val navigationBarPatch = patch(
                 key = "morphe_navigation_bar_glass_bottom_margin",
                 tag = "app.morphe.extension.shared.settings.preference.SeekBarPreference"
             ),
-            // Height, width and button spacing, with a preview.
             NonInteractivePreference(
                 key = "morphe_navigation_bar_glass_height",
                 titleKey = "morphe_navigation_bar_glass_size_title",
@@ -302,14 +287,12 @@ val navigationBarPatch = patch(
             )
         )
 
-        // Swap create with notifications button.
         addOSNameHook(
             Endpoint.GUIDE,
             "$EXTENSION_CLASS->swapCreateWithNotificationButton(Ljava/lang/String;)Ljava/lang/String;"
         )
         setExtensionIsPatchIncluded(EXTENSION_CLASS)
 
-        // Hide navigation button labels.
         CreatePivotBarFingerprint.let {
             it.method.apply {
                 val setTextIndex = it.instructionMatches.first().index
@@ -323,13 +306,10 @@ val navigationBarPatch = patch(
             }
         }
 
-        // Hook navigation button created, in order to hide them.
         hookNavigationButtonCreated(EXTENSION_CLASS)
 
-        // The app has no selected icon for the Watch later icon, which the Watch later button uses.
         val watchLaterIcon = WatchLaterIconEnumFingerprint.instructionMatches.last().getFieldAccessed()
         SetEnumMapFingerprint.let {
-            // The navigation bar hook patch adds the notification icon fix to the same method.
             it.clearMatch()
 
             it.method.apply {
@@ -348,18 +328,8 @@ val navigationBarPatch = patch(
             }
         }
 
-        // Hide navigation bar
         addBottomBarContainerHook("$EXTENSION_CLASS->hideNavigationBar(Landroid/view/View;)V")
 
-        // region Translucent navigation bar
-
-        // Turning on the feature flags of the translucent navigation bar (translucentNavigationBarFeatureFlagsPatch),
-        // and the fixes for what they break. Every fix checks that the flags are turned on by this patch,
-        // so the fixes do nothing if the flags are left to the account, as with the default navigation bar style.
-
-        // The blurred background of the translucent navigation bar is drawn only if the canvas is
-        // hardware accelerated. It's always left out on Android 12 and 13, where it can crash the app
-        // while the player moves, and the transparent and opaque styles always leave it out.
         NavigationBarBlurDrawFingerprint.let {
             it.method.apply {
                 val index = it.instructionMatches[1].index
@@ -377,9 +347,6 @@ val navigationBarPatch = patch(
 
         val navigationBarBottomPaddingMatches = NavigationBarBottomPaddingFingerprint.matchAll()
 
-        // The room for the system navigation buttons is stored in a field of the bar, which the
-        // method called right after adds to its height. The extension moves that room below
-        // the slim status bar while it is shown, so the bar is given a method that sets it.
         navigationBarBottomPaddingMatches.first().instructionMatches.let { matches ->
             val roomField = matches[0].fieldReference
             val updateHeightMethod = matches[1].getMethodCalled()
@@ -403,11 +370,6 @@ val navigationBarPatch = patch(
                     """
                 )
 
-                // The glass style keeps some room below the buttons, so the capsule floats above
-                // the bottom of the screen. The padding of the bar is reset from several places,
-                // so the room is kept wherever the padding is set.
-                // The room is added to the height when the bar is measured, also while the app
-                // animates the height of the bar to hide it.
                 addBridge(
                     "onMeasure", listOf("I", "I"), "V", 3,
                     """
@@ -419,9 +381,6 @@ val navigationBarPatch = patch(
                     AccessFlags.PROTECTED.value
                 )
 
-                // The app moves the bar out of the screen by the height it gives the bar, while the
-                // player is dragged and when the bar is hidden on scroll, so the room added to the
-                // height would stay on screen. The bar is moved down by that room as well.
                 addBridge(
                     "setTranslationY", listOf("F"), "V", 2,
                     """
@@ -445,11 +404,38 @@ val navigationBarPatch = patch(
                         AccessFlags.PUBLIC.value
                     )
                 }
+
+                val existingDispatchDraw = methods.firstOrNull { method ->
+                    method.name == "dispatchDraw" &&
+                            method.parameterTypes.map { it.toString() } == listOf("Landroid/graphics/Canvas;")
+                }
+                if (existingDispatchDraw == null) {
+                    addBridge(
+                        "dispatchDraw", listOf("Landroid/graphics/Canvas;"), "V", 2,
+                        """
+                            invoke-super { p0, p1 }, $superclass->dispatchDraw(Landroid/graphics/Canvas;)V
+                            invoke-static { p0, p1 }, $EXTENSION_CLASS->afterPivotBarDispatchDraw(Landroid/view/View;Landroid/graphics/Canvas;)V
+                            return-void
+                        """,
+                        AccessFlags.PROTECTED.value
+                    )
+                } else {
+                    existingDispatchDraw.apply {
+                        instructions.withIndex()
+                            .filter { (_, instruction) -> instruction.opcode == Opcode.RETURN_VOID }
+                            .map { (index, _) -> index }
+                            .sortedDescending()
+                            .forEach { returnIndex ->
+                                addInstructionsAtControlFlowLabel(
+                                    returnIndex,
+                                    "invoke-static { p0, p1 }, $EXTENSION_CLASS->afterPivotBarDispatchDraw(Landroid/view/View;Landroid/graphics/Canvas;)V"
+                                )
+                            }
+                    }
+                }
             }
         }
 
-        // The glass style draws the blurred background of the app inside the capsule. The tint
-        // the app draws over the blur makes the capsule dark, so its alpha is lowered.
         NavigationBarBlurTintFingerprint.match(
             NavigationBarBlurTintCallFingerprint.instructionMatches[2].getMethodCalled()
         ).let {
@@ -464,10 +450,6 @@ val navigationBarPatch = patch(
             }
         }
 
-        // With the keyboard open, the bottom inset also holds the keyboard, so the bar covering
-        // the system navigation buttons grows as tall as the keyboard and covers the page.
-        // The padding is first stored in a field of the bar, and the same register is then passed
-        // to setPadding. Some targets set it in two places.
         navigationBarBottomPaddingMatches.forEach { match ->
             match.method.apply {
                 val fieldIndex = match.instructionMatches.first().index
@@ -485,10 +467,6 @@ val navigationBarPatch = patch(
             }
         }
 
-        // With the bar covering the system navigation buttons, a flag adds the navigation bar height
-        // below the bar fixed at the bottom of some pages, such as the reply bar of the comment
-        // replies, so an empty band is left between them. The read is followed to its result,
-        // as the method reuses the register of the flag for another flag right after.
         CommentReplyPaddingFeatureFlagFingerprint.matchAllMethodIndicesForEach(requireMatches = false) { index ->
             val moveResultIndex = indexOfFirstInstructionOrThrow(index, Opcode.MOVE_RESULT)
             val register = getInstruction<OneRegisterInstruction>(moveResultIndex).registerA
@@ -502,9 +480,6 @@ val navigationBarPatch = patch(
             )
         }
 
-        // The live chat hides its scroll to bottom button by moving it below its container. With the bar covering
-        // the system navigation buttons, the room for them is left below the container, so the hidden button
-        // is still shown there. The container is set to cut the button off at its bounds.
         MoreCommentsIconFingerprint.apply {
             clearMatch()
             matchAll().forEach { match ->
@@ -520,16 +495,8 @@ val navigationBarPatch = patch(
             }
         }
 
-        // The slim status bar ("No connection", "Back online") is laid out below the bar covering
-        // the system navigation buttons, so the buttons cover it. The room for the buttons is moved
-        // below it while it is shown.
         addBottomBarContainerHook("$EXTENSION_CLASS->watchSlimStatusBar(Landroid/view/View;)V")
 
-        // When a browse page is laid out behind the navigation bar, its list is set to draw into
-        // its padding, and the padding is set later, once the window insets are known. If the list
-        // is refreshed in between, as when coming back from the Shorts player, it's set to clip to
-        // its padding again, so the bottom padding is left as an empty band between the feed and
-        // the navigation bar. The list is set to draw into its padding again with the padding.
         BrowseListBottomPaddingFingerprint.apply {
             clearMatch()
             method.apply {
@@ -552,21 +519,12 @@ val navigationBarPatch = patch(
             }
         }
 
-        // endregion
-
-        // With the translucent navigation bar, the navigation bar makes room for the system
-        // navigation buttons. If the navigation bar is hidden in the Shorts player, nothing makes
-        // that room, so the Shorts player makes it itself. The first parameter is the layout
-        // of the Shorts player fragment.
         ShortsBottomBarContainerFingerprint.method.apply {
             addInstruction(
                 0,
                 "invoke-static { p1 }, $EXTENSION_CLASS->setShortsPlayerBottomInset(Landroid/view/View;)V"
             )
 
-            // The height of the navigation bar is passed to the object that reserves that room below
-            // the Shorts player, right after the view. Other patches can change the height after
-            // it's read, so the room is replaced where it's passed.
             val getHeightIndex = indexOfFirstInstructionOrThrow(methodCall(name = "getHeight"))
             val reserveRoomIndex = indexOfFirstInstructionOrThrow(getHeightIndex, Opcode.INVOKE_DIRECT_RANGE)
             val reserveRoomInstruction = getInstruction<RegisterRangeInstruction>(reserveRoomIndex)
@@ -575,7 +533,6 @@ val navigationBarPatch = patch(
             val heightParameterIndex = parameterTypes.indices.first { index ->
                 parameterTypes[index] == "Landroid/view/View;" && parameterTypes.getOrNull(index + 1) == "I"
             } + 1
-            // The first register is the instance.
             val heightRegister = reserveRoomInstruction.startRegister + 1 + heightParameterIndex
 
             addInstructions(
@@ -587,17 +544,9 @@ val navigationBarPatch = patch(
             )
         }
 
-        // With the opaque style, paint over the translucent status bar and navigation bar, instead
-        // of turning off the feature flags that drive them. Those flags also switch the app out of
-        // edge to edge, which moves the whole window layout and breaks everything measuring against it.
         addBottomBarContainerHook("$EXTENSION_CLASS->setNavigationBarOpaque(Landroid/view/View;)V")
-
-        // The glass style draws the navigation bar as a floating translucent capsule,
-        // as the background of the navigation bar, without changing its height or layout.
         addBottomBarContainerHook("$EXTENSION_CLASS->setNavigationBarGlass(Landroid/view/View;)V")
 
-        // The translucent theme hands the window a transparent color for the system navigation
-        // buttons, so an opaque one is swapped in there instead of turning off the feature flag.
         SystemNavigationBarColorFingerprint.let {
             it.method.apply {
                 val colorIndex = it.instructionMatches[1].index
@@ -663,17 +612,11 @@ val navigationBarPatch = patch(
                 }
             }
 
-            // The app hides the navigation bar while scrolling only on the pages the server sets, and how
-            // it hides the bar depends on the account, so the app never hides it and the extension hides it
-            // for every page and account instead. The parameters are the list and the distance scrolled.
             ListScrolledFingerprint.method.addInstruction(
                 0,
                 "invoke-static { p0, p2 }, $EXTENSION_CLASS->onListScrolled(Landroid/view/View;I)V"
             )
 
-            // The app places the miniplayer and other views above the height it keeps for the navigation bar,
-            // which it sets to none only when it hides the bar itself. The extension sets the height again
-            // when it hides or shows the bar, and the height is none while the bar is hidden on scroll.
             setBottomUiHeightFingerprint(BottomUiEnumFingerprint.originalClassDef.type).let {
                 it.method.addInstructions(
                     0,
@@ -685,8 +628,6 @@ val navigationBarPatch = patch(
                 it.classDef.addPatchInterface(BOTTOM_UI_HEIGHTS_INTERFACE, "patch_setBottomUiHeight", it.method)
             }
 
-            // The AI search results hide the navigation bar through the controllers whatever the page sets.
-            // The controllers are not called, and the header of the page still follows the scroll.
             if (is_21_42_or_greater) {
                 SearchResultsAutoHideNavigationBarFingerprint.let {
                     it.method.apply {
@@ -720,9 +661,6 @@ val navigationBarPatch = patch(
             }
         }
 
-        //
-        // Navigation search and settings button
-        //
         ActionBarSearchResultsFingerprint.let {
             it.clearMatch()
             it.method.apply {
@@ -737,17 +675,12 @@ val navigationBarPatch = patch(
             }
         }
 
-        // Create the Search, Settings and Watch later buttons from the home button,
-        // also from the home button without a label.
-        // Both fingerprints match the same method, which other patches can change before.
         PivotBarRendererFingerprint.clearMatch()
         PivotBarIconOnlyRendererFingerprint.clearMatch()
         mapOf(
             PivotBarRendererFingerprint.instructionMatches[3] to "createPivotBarItems",
             PivotBarIconOnlyRendererFingerprint.instructionMatches.last() to "createIconOnlyPivotBarItems"
         ).entries.sortedByDescending { it.key.index }.forEach { (constructorMatch, extensionMethod) ->
-            // The buttons are made right after the constructor of the button, as the return of the
-            // button without a label is shared with other kinds of buttons.
             PivotBarRendererFingerprint.method.apply {
                 val pivotBarRendererConstructorIndex = constructorMatch.index
                 val pivotBarRendererConstructorReference = getInstruction<ReferenceInstruction>(pivotBarRendererConstructorIndex).reference as MethodReference
@@ -765,10 +698,6 @@ val navigationBarPatch = patch(
 
         implementPivotBarItemBuilder(PivotBarItemBuilderFingerprint)
 
-        // The navigation bar handles the touches of its buttons itself, so the long press
-        // of the Settings and 'You' buttons is found from the touches of the navigation bar.
-        // The touch that ends a long press is replaced, so the button is not tapped.
-        // This runs before the touch hook of the navigation bar hook patch, so it is not seen as a tap either.
         PivotBarDispatchTouchEventFingerprint.method.addInstructions(
             0,
             """
@@ -777,13 +706,10 @@ val navigationBarPatch = patch(
             """
         )
 
-        // Allow the extension to read the proto of navigation bar items,
-        // used for the navigation buttons order and the classic Subscriptions button.
         PivotBarRendererFingerprint.classDef.apply {
             val messageLiteField = fields.first { field ->
                 field.type == "Lcom/google/protobuf/MessageLite;"
             }
-            // The field can also be PivotBarIconOnlyItemRenderer or other renderers.
             mapOf(
                 "patch_getPivotBarItemRenderer" to PivotBarRendererFingerprint.instructionMatches[2],
                 "patch_getPivotBarIconOnlyItemRenderer" to PivotBarIconOnlyRendererFingerprint.instructionMatches[3]
@@ -805,14 +731,7 @@ val navigationBarPatch = patch(
             }
         }
 
-        //
-        // Disable the A/B layout with Subscriptions as a tab of Home.
-        //
-
         if (is_21_35_or_greater) {
-            // Show only the selected tab of the Home and Subscriptions feeds.
-            // The tab protos are filtered instead of the browse response,
-            // because the response would lose the proto extensions if it's parsed again.
             BrowseResponseTabsFingerprint.let {
                 it.method.apply {
                     val streamIndex = it.instructionMatches[1].index
@@ -836,24 +755,16 @@ val navigationBarPatch = patch(
             }
         }
 
-        //
-        // Disable the A/B layout with navigation buttons without labels.
-        //
-
-        // Inserted at the start of the method after the other hooks of the method,
-        // so the instruction indexes of their matches are still valid.
         PivotBarRendererFingerprint.method.apply {
             val pivotBarItemType = parameterTypes.first().toString()
 
             addInstructionsWithLabels(
                 0,
                 """
-                    # The parameter register can be higher than 15.
                     invoke-static/range { p0 .. p0 }, $EXTENSION_SUBSCRIPTIONS_CLASS->convertIconOnlyPivotBarItem(Lcom/google/protobuf/MessageLite;)[B
                     move-result-object v0
                     if-eqz v0, :not_icon_only
 
-                    # The endpoints are extensions, which are lost if parsed without the registry.
                     sget-object v1, $pivotBarItemType->a:$pivotBarItemType
                     invoke-static { }, Lcom/google/protobuf/ExtensionRegistryLite;->getGeneratedRegistry()Lcom/google/protobuf/ExtensionRegistryLite;
                     move-result-object v2
@@ -884,10 +795,6 @@ val navigationBarPatch = patch(
             }
         }
 
-        //
-        // Toolbar
-        //
-
         val toolbarPreferences = mutableSetOf(
             SwitchPreference("morphe_hide_toolbar_cast_button", titleKey = "morphe_hide_cast_button_title"),
             SwitchPreference("morphe_hide_toolbar_chat_button"),
@@ -917,9 +824,6 @@ val navigationBarPatch = patch(
             )
         )
 
-        // Some pages have their own toolbar, such as the 'You' tab and the channel pages, which the swap
-        // of the create button and the fix of its upload button do not change in the toolbar of the guide.
-        // The toolbar buttons of all pages are created with their renderer.
         ToolBarButtonFingerprint.let {
             val instructions = it.method.instructions.toList()
             val setShowAsActionIndex = instructions.indexOfFirst { instruction ->
@@ -932,7 +836,6 @@ val navigationBarPatch = patch(
 
             it.classDef.methods.first { method -> MethodUtil.isConstructor(method) }.apply {
                 val rendererRegister = parameterTypes.indexOfFirst { type -> type.toString() == rendererType } + 1
-                // The ids of the pages whose new content count the button shows, such as of the notifications.
                 val countIdsRegister = rendererRegister + 1
                 check(parameterTypes[countIdsRegister - 1].toString() == "Ljava/util/List;") {
                     "Unknown parameters of the toolbar button"
@@ -949,8 +852,6 @@ val navigationBarPatch = patch(
                 )
             }
 
-            // The order of the menu items sets the order of the buttons of every toolbar.
-            // The method overwrites its only register p0, so a register is added and p0 keeps the button.
             ToolBarButtonOrderFingerprint.method.addFreeRegisters(1).first.apply {
                 val returnIndex = indexOfFirstInstructionOrThrow(Opcode.RETURN)
                 val orderRegister = getInstruction<OneRegisterInstruction>(returnIndex).registerA
@@ -971,9 +872,6 @@ val navigationBarPatch = patch(
         hookToolBar("$EXTENSION_CLASS->hideNotificationButton")
         hookToolBar("$EXTENSION_CLASS->hideSearchButton")
 
-        //
-        // Toolbar Cast button
-        //
         ToolbarCastMenuItemInitializeFingerprint.let {
             it.method.apply {
                 val index = it.instructionMatches.last().index
@@ -1003,15 +901,9 @@ val navigationBarPatch = patch(
             }
         }
 
-        // The cast companion features hide the toolbar Cast button or replace it with a button
-        // that opens the companion of the watch page. They are turned off to show the Cast button.
         val castCompanionOverride = "$EXTENSION_CLASS->useCastCompanion(Z)Z"
 
         if (is_21_30_or_greater) {
-            // The app hides the toolbar Cast button unless the cast icon awareness allows it.
-            // Only the Cast button is changed, so the Companion button is shown as the app shows it.
-            // Both flags are read in the same method, so the reads are found by their flag
-            // and not by the index of the match, which the other override moves.
             mapOf(
                 ToolbarCastButtonAwarenessFeatureFlagFingerprint to 45759129L,
                 ToolbarCastButtonAwarenessAlternateFeatureFlagFingerprint to 45758238L
@@ -1019,17 +911,12 @@ val navigationBarPatch = patch(
                 fingerprint.method.insertLiteralOverride(flag, castCompanionOverride)
             }
 
-            // The Cast button uses the media route button, and not the entry point button that shows the companion icon.
-            // The flag is read elsewhere for the Cast button of the player, which is left as it is.
             ToolbarCastButtonViewFingerprint.method.insertLiteralOverride(45690090L, castCompanionOverride)
 
-            // The code that connects the toolbar Cast button to the cast devices reads the flag again,
-            // to know the type of its view, so the media route button is not used as the entry point button.
             ToolbarCastButtonConnectionFingerprint.matchAll().forEach {
                 it.method.insertLiteralOverride(45690090L, castCompanionOverride)
             }
 
-            // The media route button opens the cast devices, and not the companion.
             MediaRouteButtonClickFingerprint.method.insertLiteralOverride(45673420L, castCompanionOverride)
             if (is_21_45_or_greater) {
                 MediaRouteButtonClickFingerprint.method.insertLiteralOverride(45823676L, castCompanionOverride)
@@ -1037,13 +924,9 @@ val navigationBarPatch = patch(
         }
 
         if (is_21_45_or_greater) {
-            // The app adds either the Cast button or the Companion button to the toolbar.
-            // The Cast button is always added, and the Companion button is added next to it
-            // if the app chose it, see addToolbarCompanionButton().
             val companionButtonClass = ToolbarCompanionButtonFingerprint.classDef
             val castButtonSelection = ToolbarCastButtonSelectionFingerprint.match()
 
-            // The extension gets the Cast button from its provider.
             val getButtonMethod = castButtonSelection.instructionMatches.last().getMethodCalled()
             mutableClassDefBy(getButtonMethod.definingClass).addPatchInterface(
                 TOOLBAR_BUTTON_PROVIDER_INTERFACE,
@@ -1065,7 +948,6 @@ val navigationBarPatch = patch(
                             """
                                 instance-of v$freeRegister, v$buttonRegister, ${companionButtonClass.type}
                                 if-eqz v$freeRegister, :cast_button
-                                # The provider of the Cast button is the first parameter.
                                 invoke-static { p0, v$buttonRegister }, $EXTENSION_CLASS->getToolbarCastButton(${TOOLBAR_BUTTON_PROVIDER_INTERFACE}Ljava/lang/Object;)Ljava/lang/Object;
                                 move-result-object v$buttonRegister
                                 check-cast v$buttonRegister, $returnType
@@ -1076,7 +958,6 @@ val navigationBarPatch = patch(
                     }
             }
 
-            // Both buttons have the id of the Cast button, and the toolbar keeps its buttons by their id.
             ToolbarCompanionButtonIdFingerprint.method.addInstructions(
                 0,
                 """
@@ -1092,8 +973,6 @@ val navigationBarPatch = patch(
             )
         }
 
-        // The toolbar Cast button is always shown. The controller of the cast devices hides and disables
-        // its view while casting is not available, which after a cold start can be until the app is opened again.
         MediaRouteButtonSetVisibilityFingerprint.let {
             it.method.addInstructions(
                 0,
@@ -1104,7 +983,6 @@ val navigationBarPatch = patch(
             )
 
             it.classDef.apply {
-                // The button does not override setEnabled, so it is added.
                 if (methods.any { method -> method.name == "setEnabled" }) {
                     throw PatchException("MediaRouteButton already overrides setEnabled")
                 }
@@ -1121,12 +999,6 @@ val navigationBarPatch = patch(
             }
         }
 
-        //
-        // Hide old search button
-        //
-        // Old search button appears in the Library tab when the app is first installed,
-        // or when 'Disable layout update' is enabled
-        // This button cannot be hidden with [toolBarHookPatch]
         OldSearchButtonVisibilityFingerprint.let {
             it.method.apply {
                 val index = it.instructionMatches.first().index
@@ -1139,7 +1011,6 @@ val navigationBarPatch = patch(
             }
         }
 
-        // Hide microphone button in the search bar while typing.
         SearchButtonsVisibilityFingerprint.let {
             it.method.apply {
                 val index = it.instructionMatches[2].index
@@ -1152,7 +1023,6 @@ val navigationBarPatch = patch(
             }
         }
 
-        // Hide microphone button in the search bar in search results.
         SearchResultButtonVisibilityFingerprint.let {
             it.method.apply {
                 val index = it.instructionMatches.last().index
@@ -1166,15 +1036,10 @@ val navigationBarPatch = patch(
             }
         }
 
-        //
-        // Show settings button
-        //
         hookToolBar("$EXTENSION_CLASS->setToolbarSettingsOnClickListener")
 
         SettingIntentFingerprint.let {
             it.classDef.apply {
-                // Add interface and helper method to allow extension code to open YouTube settings.
-                // 21.25+ has an ignored MenuItem parameter.
                 val parameters = when (it.method.parameters.size) {
                     0 -> ""
                     1 -> ", v0"
@@ -1211,9 +1076,12 @@ val navigationBarPatch = patch(
                 topbarButtonRendererClass = getInstruction<ReferenceInstruction>(originalButtonRendererIndex).reference.toString()
 
                 val onClickListenerIndex = it.instructionMatches[3].index
-                val onClickListenerRegister = getInstruction<FiveRegisterInstruction>(onClickListenerIndex).registerC
+                val onClickListenerRegister =
+                    getInstruction<FiveRegisterInstruction>(onClickListenerIndex).registerC
+
                 val copiedButtonRendererIndex = it.instructionMatches[4].index
-                val copiedButtonRendererRegister = getInstruction<OneRegisterInstruction>(copiedButtonRendererIndex).registerA
+                val copiedButtonRendererRegister =
+                    getInstruction<OneRegisterInstruction>(copiedButtonRendererIndex).registerA
 
                 addInstruction(
                     copiedButtonRendererIndex + 1,
@@ -1223,11 +1091,6 @@ val navigationBarPatch = patch(
             }
         }
 
-        //
-        // Toolbar create button upload
-        //
-
-        // The commands of the toolbar buttons are extensions, which are parsed only with the extension registry.
         GetGeneratedRegistryFingerprint.method.addInstructions(
             0,
             """
@@ -1274,29 +1137,23 @@ val navigationBarPatch = patch(
                         invoke-interface { v$protoListRegister }, ${immutableMethodRef.get()}
                         move-result v$protoListFreeRegister
                         
-                        # Check if ProtoList is immutable or not.
                         if-nez v$protoListFreeRegister, :immutable
                         
-                        # If mutable, copy the ProtoList.
                         invoke-static { v$protoListRegister }, ${mutableCopyMethodRef.get()}
                         move-result-object v$protoListRegister
                         
-                        # Generate Settings Button Bytes (BEFORE modifying list)
                         invoke-static { v$protoListRegister }, $EXTENSION_CLASS->createToolbarSettingsButton(Ljava/util/List;)[B
                         move-result-object v$byteRegister
                         
-                        # Modify list (removes hidden buttons to free up layout space)
                         invoke-static { v$protoListRegister }, $EXTENSION_CLASS->modifyToolbarButtons(Ljava/util/List;)V
                         
                         if-eqz v$byteRegister, :order
 
-                        # Parse bytes back into native Buttons wrapper class
                         sget-object v$protoListFreeRegister, $buttonsClass->a:$buttonsClass
                         invoke-static { v$protoListFreeRegister, v$byteRegister }, ${parseByteArrayMethodRef.get()!!}
                         move-result-object v$protoListFreeRegister
                         check-cast v$protoListFreeRegister, $buttonsClass
                         
-                        # Append to the list natively
                         invoke-interface { v$protoListRegister, v$protoListFreeRegister }, Ljava/util/List;->add(Ljava/lang/Object;)Z
 
                         :order
@@ -1310,11 +1167,8 @@ val navigationBarPatch = patch(
         }
     }
 
-    // Hooked after the other patches, such as the Series tracker that adds its button to the same list,
-    // so the navigation buttons order sees the buttons of every patch.
     finalize {
         PivotBarRendererListFingerprint.let {
-            // The Series tracker patch hooks the same index, which shifts it.
             it.clearMatch()
 
             it.method.apply {
@@ -1332,24 +1186,16 @@ val navigationBarPatch = patch(
                 addInstructions(
                     insertIndex,
                     """
-                        # If there are objects copied to the extension, they are added to the list.
                         invoke-static { v$insertRegister }, $EXTENSION_CLASS->getPivotBarRendererList(Ljava/util/List;)Ljava/util/List;
                         move-result-object v$insertRegister
 
-                        # Convert to proto list.
                         invoke-static { v$insertRegister }, $protoListBuilderMethod
                         move-result-object v$insertRegister
                     """
                 )
 
                 if (is_21_35_or_greater) {
-                    // Add back the Subscriptions button, if the server moved it to a tab of Home.
-                    // The proto is created with the method used for the navigation bar shown
-                    // before the guide response is loaded, so the browse endpoint extension is set.
-                    // Inserted at the same index as above, so the button is added before the Search
-                    // and Settings buttons.
                     val iconType = PivotBarItemProtoFactoryFingerprint.method.parameterTypes[2].toString()
-                    // Enum constant names are obfuscated, so the icon type is found by its value.
                     val iconTypeLookupMethod = Fingerprint(
                         definingClass = iconType,
                         isStatic = true,
@@ -1358,7 +1204,6 @@ val navigationBarPatch = patch(
                     ).originalMethod
 
                     val pivotBarItemOptionalType = PivotBarRendererFingerprint.method.returnType
-                    // Non range invoke instructions, so 4-bit registers are required.
                     val freeRegisters = getFreeRegisterProvider(insertIndex, 4)
                     val browseIdRegister = freeRegisters.getFreeRegister4Bit()
                     val labelRegister = freeRegisters.getFreeRegister4Bit()
@@ -1368,7 +1213,6 @@ val navigationBarPatch = patch(
                     addInstructionsWithLabels(
                         insertIndex,
                         """
-                            # Add the Subscriptions button, if the server removed it.
                             invoke-static { v$insertRegister }, $EXTENSION_SUBSCRIPTIONS_CLASS->needsSubscriptionsPivotBarItem(Ljava/util/List;)Z
                             move-result v$browseIdRegister
                             if-eqz v$browseIdRegister, :skip_subscriptions
