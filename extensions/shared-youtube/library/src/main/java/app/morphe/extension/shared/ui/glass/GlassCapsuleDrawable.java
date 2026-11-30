@@ -107,6 +107,7 @@ public final class GlassCapsuleDrawable extends Drawable {
     private static final int INDICATOR_INSET = Dim.dp4;
     private static final int INDICATOR_MAX_WIDTH = Dim.dp(96);
     private static final float STROKE_WIDTH = Dim.dp1;
+
     /**
      * The rim of the capsule, lit from outside, and the dark line inside it, which give the glass its thickness.
      */
@@ -179,21 +180,27 @@ public final class GlassCapsuleDrawable extends Drawable {
             unscheduleSelf(what);
         }
     };
+
     private final RectF scratch = new RectF();
 
     private int style = STYLE_UNKNOWN;
     private int shadowAlpha;
+
     @ColorInt
     private int sheenTopColor;
+
     @ColorInt
     private int strokeTopColor;
+
     @ColorInt
     private int strokeBottomColor;
+
     /**
      * The rim is brightest at the rounded ends of the capsule, where the light hits the edge.
      */
     @ColorInt
     private int rimEndColor;
+
     @ColorInt
     private int rimMiddleColor;
 
@@ -207,6 +214,7 @@ public final class GlassCapsuleDrawable extends Drawable {
 
     @ColorInt
     private int fillColor;
+
     /**
      * There is no fill over the blurred background of the app, which has its own tint.
      */
@@ -223,6 +231,9 @@ public final class GlassCapsuleDrawable extends Drawable {
     private float lastIndicatorLeft;
     private float lastIndicatorRight;
     private boolean lastIndicatorValid;
+
+    private float indicatorAlphaScale = 1f;
+    private int baseIndicatorAlpha = 255;
 
     /**
      * @param view         The view the drawable is set as the background of.
@@ -340,6 +351,16 @@ public final class GlassCapsuleDrawable extends Drawable {
     }
 
     /**
+     * Scales the opacity of the resting tab indicator (used while the interactive liquid glass lens is active).
+     */
+    public void setIndicatorAlphaScale(float scale) {
+        final float clamped = Math.max(0f, Math.min(1f, scale));
+        if (this.indicatorAlphaScale == clamped) return;
+        this.indicatorAlphaScale = clamped;
+        invalidateSelf();
+    }
+
+    /**
      * Updates the colors if the theme changed or the bar moved over or away from a dark player.
      */
     public void updateStyle() {
@@ -402,6 +423,7 @@ public final class GlassCapsuleDrawable extends Drawable {
             }
         }
 
+        baseIndicatorAlpha = Color.alpha(indicatorPaint.getColor());
         updateFillPaint();
 
         // The gradients are made again with the new colors.
@@ -598,9 +620,13 @@ public final class GlassCapsuleDrawable extends Drawable {
 
         scratch.set(left, capsule.top + INDICATOR_INSET, right, capsule.bottom - INDICATOR_INSET);
         if (scratch.height() <= 0) return;
+
         // The corners follow the corners of the capsule, half the height with a round capsule.
         final float radius = getIndicatorRadius(host.getCornerRadius(capsule), scratch.height());
-        canvas.drawRoundRect(scratch, radius, radius, indicatorPaint);
+        if (indicatorAlphaScale > 0.01f) {
+            indicatorPaint.setAlpha(Math.round(baseIndicatorAlpha * indicatorAlphaScale));
+            canvas.drawRoundRect(scratch, radius, radius, indicatorPaint);
+        }
 
         lastIndicatorLeft = left;
         lastIndicatorRight = right;
